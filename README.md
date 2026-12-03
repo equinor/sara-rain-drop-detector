@@ -33,7 +33,7 @@ Include `setuptools` when remediating its locked transitive dependency. Dependab
 
 For inference to run, a YOLOv11 `.pt` model file must be available on disk. In production the model is mounted as a volume by the infrastructure at `/app/data/`. The path is configurable via the `MODEL_PATH` environment variable (default: `/app/data/rain_detection_model.pt`).
 
-The analyzer also needs read access to the source Azure Storage account that holds the image. Provide its connection string via `SOURCE_STORAGE_CONNECTION_STRING`.
+The analyzer also needs read access to the source Azure Storage account that holds the image. Provide its connection string via `SOURCE_STORAGE_CONNECTION_STRING`, or set `SOURCE_STORAGE_ACCOUNT` to use `DefaultAzureCredential`.
 
 ### Install locally
 
@@ -46,14 +46,15 @@ Run tests with `uv run pytest .`
 ### Example `.env.example`
 
 ```bash
+SOURCE_STORAGE_ACCOUNT=
 SOURCE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=ht ...
+DESTINATION_STORAGE_ACCOUNT=
 DESTINATION_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=ht ...
 TRAINING_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=ht ...
 MODEL_PATH=/app/data/rain_detection_model.pt
 DETECTION_CONFIDENCE_THRESHOLD=0.25
 OTEL_SERVICE_NAME=sara-rain-drop-detector
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
-OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 ```
 
 ## Run
@@ -128,9 +129,7 @@ graph TD
     end
 
     subgraph "Image Retrieval"
-        B[Download blob to bytes]
-        C[Decode with PIL]
-        D[Save image locally]
+        B[Download blob to local file]
     end
 
     subgraph "Inference"
@@ -145,7 +144,7 @@ graph TD
         J([Write JSON to result_output_file])
     end
 
-    A --> B --> C --> D --> F
+    A --> B --> F
     M --> E --> F
     F --> G
     G -- yes --> H --> J

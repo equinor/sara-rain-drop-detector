@@ -56,6 +56,19 @@ def test_detect_rain_returns_false_when_no_detections(
         assert inference.detect_rain(tmp_path / "img.png") is False
 
 
+def test_detect_rain_raises_when_image_unreadable(
+    monkeypatch: pytest.MonkeyPatch, model_file: Path, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(inference.settings, "MODEL_PATH", str(model_file))
+
+    fake_model = MagicMock()
+    fake_model.predict.return_value = []
+
+    with patch.object(inference, "YOLO", return_value=fake_model):
+        with pytest.raises(ValueError, match="Could not read image"):
+            inference.detect_rain(tmp_path / "img.png")
+
+
 def test_detect_rain_raises_when_model_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

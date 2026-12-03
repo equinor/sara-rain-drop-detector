@@ -94,6 +94,8 @@ def detect_rain(image_path: Path) -> bool:
         conf=settings.DETECTION_CONFIDENCE_THRESHOLD,
         verbose=False,
     )
+    if not results:
+        raise ValueError(f"Could not read image {image_path}")
 
     num_detections = 0
     for r in results:

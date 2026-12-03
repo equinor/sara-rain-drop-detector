@@ -3,14 +3,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from sara_workflows.blob_storage_location import BlobStorageLocation
 
 from sara_rain_drop_detector import main_rain_drop_detector
-from sara_rain_drop_detector.models.blob_storage_location import BlobStorageLocation
 
 
 @pytest.fixture
 def input_location() -> BlobStorageLocation:
-    return BlobStorageLocation(blob_container="c", blob_name="img.png")
+    return BlobStorageLocation(
+        storage_account="src", blob_container="c", blob_name="img.png"
+    )
 
 
 def test_workflow_writes_true_when_rain_detected(
@@ -19,11 +21,8 @@ def test_workflow_writes_true_when_rain_detected(
     result_file = tmp_path / "result.json"
 
     with (
-        patch.object(
-            main_rain_drop_detector,
-            "download_image_to_local",
-            return_value=tmp_path / "img.png",
-        ) as download,
+        patch.object(main_rain_drop_detector, "build_blob_service_client") as build,
+        patch.object(main_rain_drop_detector, "download_blob_to_file") as download,
         patch.object(
             main_rain_drop_detector, "detect_rain", return_value=True
         ) as detect,
@@ -32,8 +31,10 @@ def test_workflow_writes_true_when_rain_detected(
             input_location, str(result_file)
         )
 
-    download.assert_called_once_with(input_location)
-    detect.assert_called_once_with(tmp_path / "img.png")
+    download.assert_called_once_with(
+        build.return_value, input_location, Path("img.png")
+    )
+    detect.assert_called_once_with(Path("img.png"))
     assert json.loads(result_file.read_text()) == {"rain": True}
 
 
@@ -43,11 +44,8 @@ def test_workflow_writes_false_when_no_rain(
     result_file = tmp_path / "result.json"
 
     with (
-        patch.object(
-            main_rain_drop_detector,
-            "download_image_to_local",
-            return_value=tmp_path / "img.png",
-        ),
+        patch.object(main_rain_drop_detector, "build_blob_service_client"),
+        patch.object(main_rain_drop_detector, "download_blob_to_file"),
         patch.object(main_rain_drop_detector, "detect_rain", return_value=False),
     ):
         main_rain_drop_detector.run_rain_drop_detection_workflow(

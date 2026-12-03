@@ -3,12 +3,12 @@ import logging
 import typer
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
+from pydantic import Field
+from sara_workflows.blob_storage_location import BlobStorageLocation
+from sara_workflows.cli_inputs import parse_input_blob_storage_locations
+from sara_workflows.logger import setup_logger
+from sara_workflows.open_telemetry import setup_open_telemetry
 
-from sara_rain_drop_detector.cli_inputs import (
-    parse_input_blob_storage_locations,
-)
-from sara_rain_drop_detector.config.logger import setup_logger
-from sara_rain_drop_detector.config.open_telemetry import setup_open_telemetry
 from sara_rain_drop_detector.config.settings import settings
 from sara_rain_drop_detector.main_rain_drop_detector import (
     run_rain_drop_detection_workflow,
@@ -16,8 +16,12 @@ from sara_rain_drop_detector.main_rain_drop_detector import (
 
 setup_logger()
 logger = logging.getLogger(__name__)
-setup_open_telemetry()
+setup_open_telemetry(settings.OTEL_SERVICE_NAME, settings.OTEL_EXPORTER_OTLP_ENDPOINT)
 tracer = trace.get_tracer(settings.OTEL_SERVICE_NAME)
+
+
+class InputBlobStorageLocation(BlobStorageLocation):
+    storage_account: str = Field(default="", alias="storageAccount")
 
 
 app = typer.Typer()
@@ -62,7 +66,11 @@ def run_rain_drop_detection(
     # intent obvious and to silence unused-argument warnings.
     del output_blob_storage_location, extras
 
-    image_location = parse_input_blob_storage_locations(input_blob_storage_locations)[0]
+    image_location = parse_input_blob_storage_locations(
+        input_blob_storage_locations,
+        InputBlobStorageLocation,
+        single_image_analyzer="sara-rain-drop-detector",
+    )[0]
 
     with tracer.start_as_current_span(
         "cli.run",

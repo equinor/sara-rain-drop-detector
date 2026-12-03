@@ -2,9 +2,11 @@ import json
 import logging
 from pathlib import Path
 
-from sara_rain_drop_detector.blob import download_image_to_local
+from sara_workflows.blob_io import build_blob_service_client, download_blob_to_file
+from sara_workflows.blob_storage_location import BlobStorageLocation
+
+from sara_rain_drop_detector.config.settings import settings
 from sara_rain_drop_detector.inference import detect_rain
-from sara_rain_drop_detector.models.blob_storage_location import BlobStorageLocation
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +25,12 @@ def run_rain_drop_detection_workflow(
             'rain' (bool).
     """
 
-    image_path: Path = download_image_to_local(input_location)
+    source_client = build_blob_service_client(
+        settings.SOURCE_STORAGE_ACCOUNT, settings.SOURCE_STORAGE_CONNECTION_STRING
+    )
+    image_path = Path(input_location.blob_name)
+    download_blob_to_file(source_client, input_location, image_path)
+    logger.info(f"Saved image locally at {image_path}")
 
     rain_present = detect_rain(image_path)
     logger.info(f"Rain present: {rain_present}")

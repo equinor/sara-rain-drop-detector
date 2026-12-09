@@ -20,14 +20,13 @@ dependencies = [
     "azure-storage-blob",
     "pydantic",
     "pydantic-settings",
-    "typer",
     "ultralytics",
     "torch==2.15.0",
     "torchvision==0.29.2",
     "opentelemetry-api",
     "opentelemetry-sdk",
     "opentelemetry-exporter-otlp-proto-http",
-    "sara-workflows[blob,telemetry]==0.1.0",
+    "sara-workflows[blob,telemetry]==0.1.1",
 ]
 
 [project.optional-dependencies]

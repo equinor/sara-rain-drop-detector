@@ -63,7 +63,9 @@ The CLI exposes a single command that takes a JSON array of blob locations (must
 
 ```bash
 python main.py \
-    --input-blob-storage-locations '[{"blobContainer":"my-container","blobName":"path/to/image.png"}]' \
+    --input-blob-storage-locations '[{"storageAccount":"myaccount","blobContainer":"my-container","blobName":"path/to/image.png"}]' \
+    --output-blob-storage-location '{"storageAccount":"myaccount","blobContainer":"my-container","blobName":"unused"}' \
+    --extras '{}' \
     --result-output-file /tmp/result.json
 ```
 
@@ -115,7 +117,9 @@ docker run --rm \
     -e SOURCE_STORAGE_CONNECTION_STRING="DefaultEndpointsProtocol=..." \
     -e MODEL_PATH=/app/data/rain_detection_model.pt \
     sara-rain-drop-detector \
-    --input-blob-storage-locations '[{"blobContainer":"my-container","blobName":"path/to/image.png"}]' \
+    --input-blob-storage-locations '[{"storageAccount":"myaccount","blobContainer":"my-container","blobName":"path/to/image.png"}]' \
+    --output-blob-storage-location '{"storageAccount":"myaccount","blobContainer":"my-container","blobName":"unused"}' \
+    --extras '{}' \
     --result-output-file /tmp/result.json
 ```
 

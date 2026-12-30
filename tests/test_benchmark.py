@@ -29,17 +29,26 @@ def _write_dataset(
 ) -> None:
     dataset_root = root / "v001" / "dataset"
     (dataset_root / "annotations").mkdir(parents=True)
-    (dataset_root / "images" / split).mkdir(parents=True)
+    (root / "raw-source-data").mkdir()
 
     (dataset_root / "manifest.json").write_text(
-        json.dumps({"dataset": "rain-drop-detection", "version": "v001"}),
+        json.dumps(
+            {
+                "dataset_id": "rain-drop-detection",
+                "version": "v001",
+                "media_root": "container",
+                "schema_version": 2,
+                "status": "draft",
+                "splits": {split: {}},
+            }
+        ),
         encoding="utf-8",
     )
     (dataset_root / "annotations" / f"instances_{split}.json").write_text(
         json.dumps(
             {
                 "categories": [{"id": 1, "name": "Rain drop", "supercategory": ""}],
-                "images": images,
+                "images": [dict(image, label_status="reviewed") for image in images],
                 "annotations": annotations,
             }
         ),
@@ -47,7 +56,7 @@ def _write_dataset(
     )
     for img in images:
         pil_img = Image.new("RGB", (img["width"], img["height"]), color=(128, 128, 128))
-        pil_img.save(dataset_root / "images" / split / img["file_name"])
+        pil_img.save(root / img["file_name"])
 
 
 def test_rain_metrics_tracks_image_classification_and_box_iou() -> None:
@@ -162,8 +171,18 @@ def test_benchmark_main_writes_schema_v3_artifacts(
     _write_dataset(
         src,
         images=[
-            {"id": 1, "file_name": "rain.jpeg", "width": 40, "height": 30},
-            {"id": 2, "file_name": "clear.jpeg", "width": 40, "height": 30},
+            {
+                "id": 1,
+                "file_name": "raw-source-data/rain.jpeg",
+                "width": 40,
+                "height": 30,
+            },
+            {
+                "id": 2,
+                "file_name": "raw-source-data/clear.jpeg",
+                "width": 40,
+                "height": 30,
+            },
         ],
         annotations=[
             {

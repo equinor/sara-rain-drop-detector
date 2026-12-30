@@ -3,7 +3,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
-from pathlib import PurePosixPath
 from typing import Any
 
 import numpy as np
@@ -24,6 +23,8 @@ class CocoDetectionSplit:
     read: Callable[[str], bytes]
     split: str
     manifest_sha256: str
+    status: str
+    total_images: int
     dataset_id: str | None
     dataset: dict[str, Any]
     images: dict[int, CocoImage]
@@ -31,16 +32,24 @@ class CocoDetectionSplit:
     category_id: int
 
     @classmethod
-    def load(cls, read: Callable[[str], bytes], split: str) -> "CocoDetectionSplit":
-        manifest_bytes = read("manifest.json")
-        dataset_id = parse_manifest_dataset_id(manifest_bytes)
-        coco_data = json.loads(read(f"annotations/instances_{split}.json"))
+    def load(
+        cls, read: Callable[[str, str | None], bytes], version: str, split: str
+    ) -> "CocoDetectionSplit":
+        prefix = f"{version}/dataset"
+        manifest_bytes = read(f"{prefix}/manifest.json", None)
+        manifest = json.loads(manifest_bytes)
+        read_media = media_reader(read, manifest, version, split)
+        path = f"annotations/instances_{split}.json"
+        labels = read(f"{prefix}/{path}", None)
+        coco_data, total_images = reviewed_split(labels, manifest, split)
         images, boxes_by_image, category_id = index_coco_detection_dataset(coco_data)
         return cls(
-            read=read,
+            read=read_media,
             split=split,
             manifest_sha256=sha256(manifest_bytes).hexdigest(),
-            dataset_id=dataset_id,
+            status=manifest["status"],
+            total_images=total_images,
+            dataset_id=manifest["dataset_id"],
             dataset=coco_data,
             images=images,
             boxes_by_image=boxes_by_image,
@@ -49,10 +58,7 @@ class CocoDetectionSplit:
 
     def read_image_bgr(self, image_id: int) -> NDArray[np.uint8]:
         entry = self.images[image_id]
-        name = PurePosixPath(entry.file_name)
-        if not name.parts or name.is_absolute() or ".." in name.parts:
-            raise ValueError(f"Invalid COCO file_name for image {image_id}")
-        with Image.open(BytesIO(self.read(f"images/{self.split}/{name}"))) as image:
+        with Image.open(BytesIO(self.read(entry.file_name))) as image:
             if image.size != (entry.width, entry.height):
                 raise ValueError(f"COCO dimensions do not match image {image_id}")
             rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
@@ -64,19 +70,85 @@ class CocoDetectionSplit:
         return self.boxes_by_image.get(image_id, [])
 
 
-def parse_manifest_dataset_id(manifest_bytes: bytes) -> str | None:
-    manifest_data = json.loads(manifest_bytes)
-    if not isinstance(manifest_data, dict):
-        raise ValueError("Expected a JSON object in manifest.json")
-    for key in ("dataset_id", "dataset", "id"):
-        value = manifest_data.get(key)
-        if value is not None:
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(
-                    f"Expected a non-empty string for {key} in manifest.json"
-                )
-            return value.strip()
-    return None
+def media_reader(
+    read: Callable[[str, str | None], bytes], manifest: dict, version: str, split: str
+) -> Callable[[str], bytes]:
+    if (
+        manifest.get("schema_version") != 2
+        or manifest.get("media_root") != "container"
+        or manifest.get("version") != version
+        or split not in manifest.get("splits", {})
+        or manifest.get("status") not in ("draft", "published")
+    ):
+        raise ValueError(
+            "Expected a schema v2 container-relative dataset manifest for this version and split"
+        )
+
+    def read_image(name: str) -> bytes:
+        if (
+            not name.startswith(("raw-source-data/", "processed-source-data/"))
+            or "\\" in name
+            or any(part in ("", ".", "..") for part in name.split("/"))
+        ):
+            raise ValueError(f"Invalid COCO file_name: {name}")
+        version_id = None
+        if manifest["status"] == "published":
+            artifact = manifest.get("artifacts", {}).get(name, {})
+            if manifest.get("media_pin") == "sha256":
+                data = read(name, None)
+                if sha256(data).hexdigest() != artifact.get("sha256"):
+                    raise ValueError(f"Published media checksum mismatch: {name}")
+                return data
+            version_id = artifact.get("version_id")
+            if not isinstance(version_id, str) or not version_id.strip():
+                raise ValueError(f"Missing published blob version for {name}")
+        return read(name, version_id)
+
+    return read_image
+
+
+def reviewed_split(payload: bytes, manifest: dict, split: str) -> tuple[dict, int]:
+    path = f"annotations/instances_{split}.json"
+    expected = manifest.get("artifacts", {}).get(path, {}).get("sha256")
+    verified = expected == sha256(payload).hexdigest()
+    if (
+        manifest["status"] == "published"
+        and manifest.get("media_pin") == "sha256"
+        and not verified
+    ):
+        raise ValueError("Published annotation checksum mismatch")
+    data = json.loads(payload)
+    images = data["images"]
+    if len({image["id"] for image in images}) != len(images):
+        raise ValueError("Duplicate COCO IDs in images")
+    spec = manifest["splits"][split]
+    imported = (
+        verified
+        and not any("label_status" in image for image in images)
+        and spec.get("boxes", 0) > 0
+        and spec.get("images") == len(images)
+        and spec.get("negative_images")
+        == len(images) - len({a["image_id"] for a in data["annotations"]})
+    )
+    reviewed = [
+        image for image in images if imported or image.get("label_status") == "reviewed"
+    ]
+    if not reviewed:
+        raise ValueError("No reviewed images in this split")
+    if len(reviewed) == len(images):
+        return data, len(images)
+    if manifest["status"] == "published":
+        raise ValueError("Published splits must be fully reviewed")
+    excluded = {
+        image["id"] for image in images if image.get("label_status") != "reviewed"
+    }
+    return {
+        **data,
+        "images": reviewed,
+        "annotations": [
+            a for a in data["annotations"] if a["image_id"] not in excluded
+        ],
+    }, len(images)
 
 
 def index_coco_detection_dataset(

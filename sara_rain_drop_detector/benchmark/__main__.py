@@ -57,9 +57,15 @@ class Storage:
             return self.blob.get_blob_client(name).exists()
         return (self.root / name).exists()
 
-    def read(self, name: str) -> bytes:
+    def read(self, name: str, version_id: str | None) -> bytes:
         if self.blob is not None:
-            return self.blob.download_blob(name).readall()
+            return (
+                self.blob.get_blob_client(name, version_id=version_id)
+                .download_blob()
+                .readall()
+            )
+        if version_id:
+            raise ValueError("Pinned media requires Azure Blob Storage")
         return (self.root / name).read_bytes()
 
     def create_json(self, name: str, value: object) -> None:
@@ -210,7 +216,11 @@ def write_benchmark_outputs(
     per_image_items: list[dict[str, Any]],
     predicted_annotations: list[dict[str, Any]],
 ) -> None:
-    common = {"schema_version": SCHEMA_VERSION, "run_id": args.run_id}
+    common = {
+        "schema_version": SCHEMA_VERSION,
+        "run_id": args.run_id,
+        "dataset_status": split.status,
+    }
     destination.create_json(
         f"{prefix}/run.json",
         {
@@ -219,6 +229,9 @@ def write_benchmark_outputs(
                 "id": split.dataset_id or source_name,
                 "version": args.version,
                 "split": args.split,
+                "status": split.status,
+                "total_images": split.total_images,
+                "reviewed_images": len(split.images),
                 "manifest_sha256": split.manifest_sha256,
             },
             "artifact": args.artifact,
@@ -247,13 +260,17 @@ def write_benchmark_outputs(
         f"{prefix}/review/per_image.json",
         {
             "columns": PER_IMAGE_COLUMNS,
+            "dataset_status": split.status,
             "items": per_image_items,
         },
     )
     destination.create_json(
         f"{prefix}/review/instances_predictions.json",
         {
-            "info": {"description": f"Predictions for {args.run_id} ({args.artifact})"},
+            "info": {
+                "description": f"Predictions for {args.run_id} ({args.artifact})",
+                "dataset_status": split.status,
+            },
             "licenses": split.dataset.get("licenses", []),
             "categories": split.dataset["categories"],
             "images": split.dataset["images"],
@@ -282,10 +299,7 @@ def main() -> None:
     ):
         raise FileExistsError(f"Benchmark run already exists: {prefix}")
 
-    split = CocoDetectionSplit.load(
-        lambda name: source.read(f"{args.version}/dataset/{name}"),
-        args.split,
-    )
+    split = CocoDetectionSplit.load(source.read, args.version, args.split)
     processing, metrics, per_image_items, predicted_annotations = evaluate_split(
         split=split,
         device=args.device,
